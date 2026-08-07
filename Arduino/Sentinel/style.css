@@ -74,8 +74,35 @@ h2 {
 
 .status-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 28px
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0
+}
+
+.status-column {
+    display: grid;
+    grid-template-rows: repeat(3, minmax(58px, auto));
+    gap: 10px;
+    min-width: 0;
+    padding: 2px 28px
+}
+
+.status-column:first-child {
+    padding-left: 2px
+}
+
+.status-column:last-child {
+    padding-right: 2px
+}
+
+.status-column + .status-column {
+    border-left: 1px solid color-mix(in srgb, var(--cyan) 18%, transparent)
+}
+
+.status-item {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0
 }
 
 .status-grid label {
@@ -83,18 +110,20 @@ h2 {
     color: var(--purple);
     font-size: .68rem;
     font-weight: bold;
-    margin-top: 10px
-}
-
-.status-grid label:first-child {
-    margin-top: 0
+    margin: 0
 }
 
 .status-grid strong {
     display: block;
     color: var(--cyan);
-    font-size: .9rem;
-    margin-top: 2px
+    font-size: .92rem;
+    line-height: 1.35;
+    margin-top: 4px;
+    overflow-wrap: anywhere
+}
+
+#collectorSsid {
+    letter-spacing: .01em
 }
 
 .card-heading {
@@ -981,7 +1010,17 @@ tbody tr {
 
     .status-grid {
         grid-template-columns: 1fr;
-        gap: 4px
+        gap: 0
+    }
+
+    .status-column {
+        grid-template-rows: none;
+        padding: 8px 2px
+    }
+
+    .status-column + .status-column {
+        border-left: 0;
+        border-top: 1px solid color-mix(in srgb, var(--cyan) 18%, transparent)
     }
 
     .toolbar {

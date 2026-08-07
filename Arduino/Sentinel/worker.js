@@ -209,7 +209,8 @@ async function poll() {
       latencyMs: Math.round(performance.now() - pollStarted)
     });
     retryMs = 1000;
-    setTimeout(poll, pollMs);
+    // Drain a full collector batch immediately after a temporary disconnect.
+    setTimeout(poll, packet.items.length >= 100 ? 0 : pollMs);
   } catch (error) {
     postMessage({ type: "connection", state: "Retrying", error: String(error) });
     setTimeout(poll, retryMs);

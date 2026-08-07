@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>RyancitoSentinal</title>
-  <link rel="stylesheet" href="/style.css?v=4.6">
+  <link rel="stylesheet" href="/style.css?v=4.9">
 </head>
 
 <body>
@@ -22,20 +22,20 @@
       </div>
       <div id="statusContent" class="collapsible">
         <div class="status-grid">
-          <div>
-            <label>Client · Connection</label><strong id="connectionClient">Detecting… · Starting</strong>
-            <label>Access Point</label><strong id="collectorSsid">—</strong>
-            <label>IP</label><strong id="collectorIp">—</strong>
+          <div class="status-column">
+            <div class="status-item"><label>Client · Connection</label><strong id="connectionClient">Detecting… · Starting</strong></div>
+            <div class="status-item"><label>Network</label><strong id="collectorSsid">—</strong></div>
+            <div class="status-item"><label>IP</label><strong id="collectorIp">—</strong></div>
           </div>
-          <div>
-            <label>Devices</label><strong id="deviceCount">0</strong>
-            <label>Observations</label><strong id="observationCount">0</strong>
-            <label>Dropped Records</label><strong id="droppedCount">0</strong>
+          <div class="status-column">
+            <div class="status-item"><label>Devices</label><strong id="deviceCount">0</strong></div>
+            <div class="status-item"><label>Observations</label><strong id="observationCount">0</strong></div>
+            <div class="status-item"><label>Dropped Records</label><strong id="droppedCount">0</strong></div>
           </div>
-          <div>
-            <label>Firmware</label><strong id="collectorVersion">—</strong>
-            <label>Free Heap</label><strong id="collectorHeap">—</strong>
-            <label>Buffer</label><strong id="collectorBuffer">—</strong>
+          <div class="status-column">
+            <div class="status-item"><label>Firmware</label><strong id="collectorVersion">—</strong></div>
+            <div class="status-item"><label>Free Heap</label><strong id="collectorHeap">—</strong></div>
+            <div class="status-item"><label>Buffer</label><strong id="collectorBuffer">—</strong></div>
           </div>
         </div>
       </div>
@@ -228,6 +228,12 @@
           you tap <strong>Scan WiFi now</strong>.</p>
       </details>
       <details>
+        <summary>Connecting to the fallback ESP32 network</summary>
+        <p>If the configured home network is unavailable, join <strong>ESP32</strong> using the WPA2 password from
+          <code>AP_PASSWORD</code> in <code>secret.py</code>, then open <code>http://192.168.4.1/</code>. A phone may
+          still report “No Internet”; choose to keep or use the connection because the collector is a local network.</p>
+      </details>
+      <details>
         <summary>RSSI, proximity, and movement</summary>
         <p>RSSI is received signal strength in dBm; values closer to zero are stronger. Tap a colored BLE legend button
           to show or hide that band; this changes the display only and never deletes recorded evidence. Gray includes
@@ -267,7 +273,7 @@
           official <a href="https://standards-oui.ieee.org/oui/oui.csv" target="_blank" rel="noopener">IEEE MA-L OUI
             database (CSV)</a>, save it to your device, then use <strong>Import OUI database</strong> under Manufacturer
           Lookup. On iPhone, open the link while internet is available, use Share → Save to Files, and select
-          <code>oui.csv</code> when importing. The fallback Sentinal access point may not provide internet access. The
+          <code>oui.csv</code> when importing. The fallback ESP32 access point may not provide internet access. The
           database stays in this browser. OUI results usually identify the network-interface vendor—not necessarily the
           finished product or its owner—and randomized or locally administered addresses may not resolve.</p>
       </details>
@@ -353,7 +359,7 @@
     <div id="sessionAnalysis" class="session-analysis"></div>
   </section>
 
-  <script src="/app.js?v=4.6"></script>
+  <script src="/app.js?v=4.9"></script>
 </body>
 
 </html>

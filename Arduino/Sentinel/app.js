@@ -9,7 +9,7 @@ const settings = Object.assign({
 }, JSON.parse(localStorage.getItem("sentinal-ui") || "{}"));
 const hidden = new Set(settings.hidden || []);
 const hiddenBands = new Set(settings.hiddenBands || []);
-const worker = new Worker("/worker.js?v=4.6");
+const worker = new Worker("/worker.js?v=4.9");
 const rows = new Map();
 const deviceStore = new Map();
 let devices = [];
@@ -1259,7 +1259,8 @@ async function refreshDiagnostics() {
   try {
     const status = await fetch("/api/status", { cache: "no-store" }).then(r => r.json());
     $("#diagnostics").textContent = JSON.stringify(status, null, 2);
-    $("#collectorSsid").textContent = status.ssid || "—";
+    const networkSuffix = status.network_mode === "fallback-ap" ? " · WPA2" : "";
+    $("#collectorSsid").textContent = `${status.ssid || "—"}${networkSuffix}`;
     $("#collectorIp").textContent = status.ip || "—";
     $("#collectorVersion").textContent = `${status.firmware} ${status.version}`;
     $("#collectorHeap").textContent = `${(status.free_heap / 1048576).toFixed(2)} MB`;

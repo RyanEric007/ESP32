@@ -16,29 +16,23 @@ import ubinascii
 import ujson
 
 try:
-    import uselect as select
-except ImportError:
-    import select
-
-try:
     import secret
-    # DEFAULT_* replaces HOME_*. The fallback keeps older secret.py files
-    # working while users migrate.
-    DEFAULT_SSID = getattr(
-        secret, "DEFAULT_SSID", getattr(secret, "HOME_SSID", ""))
-    DEFAULT_PASSWORD = getattr(
-        secret, "DEFAULT_PASSWORD", getattr(secret, "HOME_PASSWORD", ""))
-    AP_SSID = getattr(secret, "AP_SSID", "RyancitoSentinal")
-    AP_PASSWORD = getattr(secret, "AP_PASSWORD", "ryancito1337")
 except ImportError:
-    DEFAULT_SSID = ""
-    DEFAULT_PASSWORD = ""
-    AP_SSID = "RyancitoSentinal"
-    AP_PASSWORD = "ryancito1337"
+    secret = None
+
+# Station credentials have one source of truth: secret.py. There are no
+# legacy credential names or embedded home-network values in this file.
+DEFAULT_SSID = secret.DEFAULT_SSID if secret else ""
+DEFAULT_PASSWORD = secret.DEFAULT_PASSWORD if secret else ""
+AP_SSID = secret.AP_SSID if secret else ""
+AP_PASSWORD = secret.AP_PASSWORD if secret else ""
 
 # ----------------------------- configuration -----------------------------
 HTTP_PORT = 80
 CONNECT_TIMEOUT_MS = 12_000
+HTTP_CLIENT_TIMEOUT_S = 3
+HTTP_FILE_CHUNK_SIZE = 2_048
+SERVER_BACKLOG = 2
 
 RAW_RING_SIZE = 96
 EVIDENCE_RING_SIZE = 512
@@ -61,9 +55,15 @@ SCAN_INTERVAL_US = 30_000
 SCAN_WINDOW_US = 30_000
 ACTIVE_SCAN = True
 
+# In fallback AP mode the phone and BLE scanner share the ESP32-S3 radio.
+# A lower-duty passive scan leaves airtime for reliable client association.
+AP_SCAN_INTERVAL_US = 90_000
+AP_SCAN_WINDOW_US = 30_000
+AP_ACTIVE_SCAN = False
+
 LOG_LEVEL = 1  # 0=quiet, 1=status, 2=debug
 FIRMWARE_NAME = "RyancitoSentinal Collector"
-FIRMWARE_VERSION = "3.0.0"
+FIRMWARE_VERSION = "4.9.0"
 
 ORANGE_PIN = 48
 RGB_RED_PIN = 46
@@ -72,8 +72,6 @@ RGB_BLUE_PIN = 45
 # -----------------------------------------------------------------------
 
 _IRQ_SCAN_RESULT = const(5)
-_IRQ_SCAN_DONE = const(6)
-
 BOOT_MS = time.ticks_ms()
 
 orange = machine.Pin(ORANGE_PIN, machine.Pin.OUT)
@@ -109,6 +107,7 @@ wifi_last_scan_ms = time.ticks_add(BOOT_MS, -WIFI_SCAN_MIN_INTERVAL_MS)
 wifi_scan_duration_ms = 0
 wifi_last_forced_ms = time.ticks_add(BOOT_MS, -FORCED_WIFI_MIN_INTERVAL_MS)
 http_request_count = 0
+last_rgb = None
 
 
 def log(level, *parts):
@@ -122,6 +121,11 @@ def print_exception(label, exception):
 
 
 def set_rgb(red, green, blue):
+    global last_rgb
+    color = (red, green, blue)
+    if color == last_rgb:
+        return
+    last_rgb = color
     led_r.duty(1023 - (max(0, min(255, red)) * 1023 // 255))
     led_g.duty(1023 - (max(0, min(255, green)) * 1023 // 255))
     led_b.duty(1023 - (max(0, min(255, blue)) * 1023 // 255))
@@ -337,6 +341,17 @@ def wifi_security(authmode):
     }.get(authmode, "Unknown ({})".format(authmode))
 
 
+def ble_scan_parameters():
+    if active_interface is ap:
+        return AP_SCAN_INTERVAL_US, AP_SCAN_WINDOW_US, AP_ACTIVE_SCAN
+    return SCAN_INTERVAL_US, SCAN_WINDOW_US, ACTIVE_SCAN
+
+
+def start_ble_scan():
+    interval_us, window_us, active_scan = ble_scan_parameters()
+    ble.gap_scan(0, interval_us, window_us, active_scan)
+
+
 def scan_wifi_if_due(force=False):
     global wifi_cache, wifi_scan_number, wifi_last_scan_ms
     global wifi_scan_duration_ms, wifi_last_forced_ms
@@ -387,7 +402,7 @@ def scan_wifi_if_due(force=False):
         if force:
             wifi_last_forced_ms = wifi_last_scan_ms
     finally:
-        ble.gap_scan(0, SCAN_INTERVAL_US, SCAN_WINDOW_US, ACTIVE_SCAN)
+        start_ble_scan()
         wifi_scan_duration_ms = time.ticks_diff(time.ticks_ms(), started)
     return True
 
@@ -398,6 +413,10 @@ def connect_default():
         return False
     log(1, "Connecting to default Wi-Fi:", DEFAULT_SSID)
     sta.active(True)
+    try:
+        sta.config(reconnects=1)
+    except Exception:
+        pass
     try:
         sta.connect(DEFAULT_SSID, DEFAULT_PASSWORD)
     except Exception as e:
@@ -416,6 +435,7 @@ def connect_default():
             sta.disconnect()
         except Exception:
             pass
+        sta.active(False)
         return False
 
     active_interface = sta
@@ -425,25 +445,28 @@ def connect_default():
 
 def start_fallback_ap():
     global active_interface, connected_ssid
+    if not (1 <= len(AP_SSID) <= 32):
+        raise ValueError("AP_SSID in secret.py must contain 1-32 characters")
+    if not (8 <= len(AP_PASSWORD) <= 63):
+        raise ValueError("AP_PASSWORD in secret.py must contain 8-63 characters")
+
+    # Nano ESP32 MicroPython v1.28 requires AP mode to be active before its
+    # configuration can be changed.
+    ap.active(False)
     ap.active(True)
-    password = AP_PASSWORD if len(AP_PASSWORD) >= 8 else "ryancito1337"
-    if password != AP_PASSWORD:
-        log(1, "AP password was too short; using the secure fallback.")
-    try:
-        ap.config(
-            essid=AP_SSID,
-            password=password,
-            authmode=network.AUTH_WPA2_PSK,
-        )
-    except Exception:
-        ap.config(ssid=AP_SSID, password=password)
+    ap.config(
+        ssid=AP_SSID,
+        security=network.WLAN.SEC_WPA2,
+        key=AP_PASSWORD,
+    )
     active_interface = ap
     connected_ssid = AP_SSID
+    log(1, "WPA2 fallback AP ready:", AP_SSID, ap.ifconfig()[0])
 
 
 def configure_network():
     try:
-        network.hostname("RyancitoSentinal")
+        network.hostname("ESP32")
     except Exception:
         pass
     ap.active(False)
@@ -499,10 +522,11 @@ def send_file(client, filename, content_type, cache=True):
         send_headers(client, "200 OK", content_type, length, cache)
         with open(filename, "rb") as asset:
             while True:
-                chunk = asset.read(1024)
+                chunk = asset.read(HTTP_FILE_CHUNK_SIZE)
                 if not chunk:
                     break
                 client.sendall(chunk)
+                process_raw(16)
     except OSError:
         send_bytes(client, "404 Not Found", "text/plain", "Missing asset\n")
 
@@ -542,6 +566,9 @@ def diagnostics():
             "active_scan": ACTIVE_SCAN,
             "scan_interval_us": SCAN_INTERVAL_US,
             "scan_window_us": SCAN_WINDOW_US,
+            "ap_scan_interval_us": AP_SCAN_INTERVAL_US,
+            "ap_scan_window_us": AP_SCAN_WINDOW_US,
+            "ap_active_scan": AP_ACTIVE_SCAN,
         },
     }
 
@@ -550,7 +577,7 @@ def handle_http(client):
     global http_request_count
     try:
         http_request_count += 1
-        client.settimeout(2)
+        client.settimeout(HTTP_CLIENT_TIMEOUT_S)
         request = client.recv(1024)
         if not request:
             return
@@ -631,7 +658,7 @@ def serve_forever():
     except Exception:
         pass
     server.bind(address)
-    server.listen(2)
+    server.listen(SERVER_BACKLOG)
     server.setblocking(False)
 
     ip = active_interface.ifconfig()[0]
@@ -639,7 +666,7 @@ def serve_forever():
 
     ble.active(True)
     ble.irq(ble_irq)
-    ble.gap_scan(0, SCAN_INTERVAL_US, SCAN_WINDOW_US, ACTIVE_SCAN)
+    start_ble_scan()
     orange.value(1)
     set_rgb(0, 20, 45)
 

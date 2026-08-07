@@ -13,19 +13,23 @@ All files must be placed in the root of the MicroPython filesystem.
 
 ## Connection behavior
 
-The collector tries `DEFAULT_SSID` from `secret.py`. If that fails, it starts
-`AP_SSID`. `DEFAULT_PASSWORD` is the matching password. Older `HOME_SSID` and
-`HOME_PASSWORD` names are accepted temporarily for migration. The dashboard
-URL is printed in the REPL. Fallback AP mode normally uses
-`http://192.168.4.1/`.
-
-`AP_PASSWORD` must contain at least eight characters. A shorter configured
-password never creates an open access point; firmware uses `ryancito1337` as
-the secure recovery password and prints a warning in the REPL.
+The collector reads station-mode `DEFAULT_SSID` and `DEFAULT_PASSWORD` only
+from `secret.py`. There are no legacy credential aliases or embedded home
+network values elsewhere. If station connection fails, it starts the WPA2
+fallback network configured by `AP_SSID` and `AP_PASSWORD` in `secret.py`.
+The AP password must contain 8-63 characters. The dashboard URL is printed
+in the REPL; fallback AP mode normally uses `http://192.168.4.1/`. A phone's
+“No Internet” notice is expected because the collector is a local network.
+The AP uses the Nano ESP32 MicroPython defaults for channel and client count
+to preserve compatibility with the board's Wi-Fi firmware.
 
 ## Collector behavior
 
 - BLE scanning runs continuously.
+- Station mode uses the full active BLE scan. Fallback AP mode uses a 33%
+  duty-cycle passive scan so phones can associate reliably on the ESP32-S3's
+  shared 2.4 GHz Wi-Fi/BLE radio. Passive mode still records advertisements,
+  but scan-response-only names may be unavailable until station mode is used.
 - The BLE IRQ only copies and enqueues transient scan data.
 - A 96-record ingress ring bounds IRQ-side memory.
 - A 512-record evidence ring bounds API history.
@@ -41,6 +45,10 @@ the secure recovery password and prints a warning in the REPL.
   labeled stable. Sorting and screen refreshes do not alter the comparison.
 - BLE scanning pauses briefly during the ESP32's blocking WLAN scan, then
   resumes automatically.
+- Static files are served in 2 KB chunks with BLE ingress drained between
+  chunks, reducing record pressure while a phone loads the dashboard.
+- A full 100-record browser batch is followed immediately by another poll so
+  reconnects catch up without an unnecessary delay.
 - `/api/updates?after=N&limit=50` returns compact sequence batches.
 - `/api/status` reports buffer use, dropped records, heap, firmware, and scan
   configuration.
@@ -95,8 +103,10 @@ Flag bits:
   intent.
 - Common BLE company identifiers are resolved in the browser using a compact
   Bluetooth SIG-derived table.
-- IEEE MA-L or simple OUI/vendor CSV files can be imported into browser
-  IndexedDB for persistent WiFi interface-vendor lookup.
+- An IEEE MA-L or simple OUI/vendor CSV can be imported manually into browser
+  IndexedDB for persistent WiFi interface-vendor lookup. Keeping the database
+  in the browser avoids serving the large CSV from the ESP32 and keeps the
+  dashboard responsive.
 - Manufacturer results remain derived data and never claim a device model,
   owner, identity, or trustworthiness.
 - BLE detail cards compare the latest pair of distinct advertisements at
@@ -119,8 +129,10 @@ Double-click a device row to hide it. Use Settings to reveal hidden devices.
 
 ## Memory and continuity
 
-The ESP32 rings and Wi-Fi cache are intentionally volatile and reset on power loss. Long-term
-evidence lives in the browser's IndexedDB. Sequence-reset detection
+The Nano ESP32 uses an ESP32-S3/NORA-W106-10B with 512 KB SRAM, 8 MB PSRAM,
+and 16 MB external flash. The bounded ESP32 rings and Wi-Fi cache remain
+intentionally volatile and reset on power loss rather than writing evidence
+repeatedly to flash. Long-term evidence lives in the browser's IndexedDB. Sequence-reset detection
 automatically starts a new browser session after an ESP32 restart.
 
 Keep the browser open until its latest polling request succeeds before
